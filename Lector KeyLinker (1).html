@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Lector KeyLinker</title>
+<meta name="claude:search" content="Herramienta web de solo lectura para controles de juego con protocolo KeyLinker. Se conecta por Bluetooth desde Chrome en Android, pregunta el modelo y lee las macros guardadas en el control, mostrando los bytes en pantalla. No escribe nada en el control.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f6f3;--ink:#18211d;--mute:#5d6a63;--line:#cdd6d0;--acc:#0b6b52;--accink:#fff;--box:#e9eee9;--err:#b3261e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121a16;--ink:#e6eee9;--mute:#9db0a6;--line:#2c3a33;--acc:#4fd1a5;--accink:#08201a;--box:#1a2620;--err:#ff8a80}}
+:root[data-theme="dark"]{--bg:#121a16;--ink:#e6eee9;--mute:#9db0a6;--line:#2c3a33;--acc:#4fd1a5;--accink:#08201a;--box:#1a2620;--err:#ff8a80}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:34rem;margin:0 auto;padding:1.25rem 1rem 2rem}
+h1{font-size:1.4rem;margin:0 0 .25rem;letter-spacing:-.01em}
+p{margin:.25rem 0 1rem;color:var(--mute);max-width:60ch}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;margin:.75rem 0}
+button,select{font:inherit;padding:.7rem 1rem;border-radius:.5rem;border:1px solid var(--line);background:var(--box);color:var(--ink)}
+button.main{background:var(--acc);color:var(--accink);border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.45}
+button:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#st{font-weight:600;margin:.5rem 0}
+#log{background:var(--box);border:1px solid var(--line);border-radius:.5rem;padding:.75rem;min-height:12rem;max-height:50vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace}
+.bad{color:var(--err)}
+</style>
+</head>
+<body>
+<main>
+<h1>Lector KeyLinker</h1>
+<p>Consulta tu control por Bluetooth y muestra lo que responde. Solo lee: esta página no escribe nada en el control.</p>
+<div class="row"><button class="main" id="bConn">Conectar control</button></div>
+<div id="st">Sin conexión</div>
+<div class="row">
+<button id="bInfo" disabled>Leer modelo</button>
+<select id="slot" aria-label="Macro"><option value="0">Macro 0</option><option value="1">Macro 1</option><option value="2">Macro 2</option><option value="3">Macro 3</option></select>
+<button id="bMac" disabled>Leer macro</button>
+<button id="bExp" disabled>Explorar comandos</button>
+</div>
+<div id="log" aria-live="polite"></div>
+<div class="row"><button id="bCopy">Copiar registro</button></div>
+</main>
+<script>
+//<crypto
+const CRC_POLY=0xEB;
+const SEND_KEY=[51,99,157,121,242,219,162,26,170,33,139,232,116,211,88];
+const SER_KEY=[161,82,213,163,245,137,246,143,240,157,72,147,234,52,49,186,195,77,198,235,73,96,216,163,218,42,83,141,244,97,24,191,174,215,111,81,228,160,217,146];
+const CRC_T=(()=>{const t=[];for(let v=0;v<256;v++){let c=v;for(let b=0;b<8;b++)c=(c&1)?((c>>1)^CRC_POLY):(c>>1);t.push(c)}return t})();
+function crc8(a){let c=0;for(const x of a)c=CRC_T[(c^x)&255];return c}
+function scramble(p){const n=p.length,o=new Array(n),b2=p[2],b3=p[3],s=(b2+b3)&255;
+o[0]=p[0]^((s-154)&255);o[1]=p[1]^((s+155)&255);o[2]=((b2-173)&255)^b3;o[3]=((b3+191)&255)^219;
+for(let i=4;i<n-1;i++)o[i]=p[i]^((s-SEND_KEY[i-4])&255);o[n-1]=p[n-1];
+const off=(o[3]&2)*10;for(let i=0;i<n;i++)o[i]^=SER_KEY[off+i];return o}
+function unscramble(p){const n=p.length,off=((p[3]^SER_KEY[3])&2)?20:0,o=p.map((b,i)=>b^SER_KEY[off+i]);
+const b3=((o[3]^219)-191)&255;o[3]=b3;const b2=((o[2]^b3)+173)&255;o[2]=b2;const s=(b2+b3)&255;
+o[1]^=(s+155)&255;o[0]^=(s-154)&255;for(let i=4;i<n-1;i++)o[i]^=(s-SEND_KEY[i-4])&255;return o}
+function build(op,pl,serial,lenField,nonce){const len=lenField==null?(pl.length?pl.length+5:5):lenField;
+const body=[op,len,serial,nonce,...pl];body.push(crc8(body));return scramble(body)}
+function parse(raw){const d=unscramble(raw),pl=d.slice(4,d.length-1),crc=d[d.length-1];
+return{op:d[0],len:d[1],serial:d[2],nonce:d[3],pl,crc,ok:crc8(d.slice(0,d.length-1))===crc}}
+//</crypto
+const SVC='d7f010e0-660d-46e9-96c3-19c4148bdab5',WR='d7f010e1-660d-46e9-96c3-19c4148bdab5',NF='d7f010e2-660d-46e9-96c3-19c4148bdab5';
+const SAFE=[0x91,0x93,0xB0,0xB1,0xB2,0xB3,0xB4,0xB5,0xB6,0xB7];
+const $=id=>document.getElementById(id);
+const hex=a=>Array.from(a,x=>x.toString(16).padStart(2,'0')).join(' ');
+let dev,wch,serial=160,waiter=null;
+function log(t,bad){const d=document.createElement('div');if(bad)d.className='bad';d.textContent=t;$('log').appendChild(d);$('log').scrollTop=1e9}
+function onNote(e){const raw=Array.from(new Uint8Array(e.target.value.buffer));
+if(raw.length<5){log('Respuesta corta: '+hex(raw));return}
+let r;try{r=parse(raw)}catch(x){log('No se pudo leer: '+hex(raw),1);return}
+log('← op '+r.op.toString(16)+' serie '+r.serial+' crc '+(r.ok?'ok':'MAL')+' datos: '+hex(r.pl));
+if(waiter&&r.ok&&r.op===0x19&&r.serial===waiter.serial){waiter.done(r);waiter=null}}
+async function ask(op,args,lenField,tmo){
+if(!SAFE.includes(op))throw new Error('Bloqueado: solo se permiten comandos de lectura');
+serial=(serial+1)&255;const s=serial,pkt=build(op,args,s,lenField,Math.floor(Math.random()*256));
+const p=new Promise((res,rej)=>{waiter={serial:s,done:res};setTimeout(()=>{if(waiter&&waiter.serial===s){waiter=null;rej(new Error('Sin respuesta del control'))}},tmo||3500)});
+log('→ op '+op.toString(16)+' args: '+(args.length?hex(args):'(ninguno)'));
+const u=new Uint8Array(pkt);
+if(wch.properties.write&&wch.writeValueWithResponse)await wch.writeValueWithResponse(u);else await wch.writeValueWithoutResponse(u);
+return p}
+async function conectar(){
+if(!navigator.bluetooth){log('Este navegador no permite Bluetooth web. Abre el enlace en Chrome para Android, fuera de la app de Claude.',1);return}
+try{dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:[SVC]});
+$('st').textContent='Conectando…';
+const srv=await dev.gatt.connect(),svc=await srv.getPrimaryService(SVC);
+wch=await svc.getCharacteristic(WR);const nch=await svc.getCharacteristic(NF);
+nch.addEventListener('characteristicvaluechanged',onNote);await nch.startNotifications();
+$('st').textContent='Conectado a '+(dev.name||'control');$('bInfo').disabled=$('bMac').disabled=$('bExp').disabled=false;
+dev.addEventListener('gattserverdisconnected',()=>{$('st').textContent='Sin conexión';$('bInfo').disabled=$('bMac').disabled=$('bExp').disabled=true})
+}catch(e){$('st').textContent='Sin conexión';log('Error al conectar: '+e.message,1)}}
+async function leerModelo(){try{const r=await ask(0x91,[],null);const p=r.pl;
+if(p.length>=7&&p[0]===p.length-1)log('Fabricante '+hex([p[1],p[2]])+' · modelo '+hex([p[3],p[4]])+' · firmware '+p[5]+'.'+p[6]);
+else log('Formato inesperado, copia el registro y envíalo.')}catch(e){log(e.message,1)}}
+async function leerMacro(){const slot=+$('slot').value;try{
+const first=await ask(0xB5,[slot],6);if(!first.pl.length){log('El control devolvió la macro vacía');return}
+for(let i=1;i<16;i++){const r=await ask(0xB5,[i],6);if(!r.pl.length)break}
+log('Lectura terminada')}catch(e){log(e.message+' (puede ser normal al terminar de leer)',1)}}
+async function explorar(){const T=[[0xB0,[0,1]],[0xB0,[0,3]],[0xB0,[0,6]],[0xB0,[0,7]],[0xB5,[]],[0xB5,[0]],[0xB5,[0,0]],[0xB5,[1,0]],[0xB1,[0]],[0xB2,[0]],[0xB3,[0]],[0xB4,[0]],[0xB6,[0]],[0xB7,[0]],[0x93,[]]];
+for(const [op,a] of T){try{await ask(op,a,null,1500)}catch(e){log('  sin respuesta')}}
+log('Exploración terminada')}
+$('bExp').onclick=explorar;$('bConn').onclick=conectar;$('bInfo').onclick=leerModelo;$('bMac').onclick=leerMacro;
+$('bCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('log').innerText);log('Registro copiado')}catch(e){log('No se pudo copiar, selecciona el texto a mano',1)}};
+</script>
+</body>
+</html>
