@@ -35,6 +35,7 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-o
 <select id="slot" aria-label="Macro"><option value="0">Macro 0</option><option value="1">Macro 1</option><option value="2">Macro 2</option><option value="3">Macro 3</option></select>
 <button id="bMac" disabled>Leer macro</button>
 <button id="bExp" disabled>Explorar comandos</button>
+<button id="bExp2" disabled>Explorar macros</button>
 </div>
 <div id="log" aria-live="polite"></div>
 <div class="row"><button id="bCopy">Copiar registro</button></div>
@@ -59,7 +60,7 @@ function parse(raw){const d=unscramble(raw),pl=d.slice(4,d.length-1),crc=d[d.len
 return{op:d[0],len:d[1],serial:d[2],nonce:d[3],pl,crc,ok:crc8(d.slice(0,d.length-1))===crc}}
 //</crypto
 const SVC='d7f010e0-660d-46e9-96c3-19c4148bdab5',WR='d7f010e1-660d-46e9-96c3-19c4148bdab5',NF='d7f010e2-660d-46e9-96c3-19c4148bdab5';
-const SAFE=[0x91,0x93,0xB0,0xB1,0xB2,0xB3,0xB4,0xB5,0xB6,0xB7];
+const SAFE=[0x90,0x97,0x9A,0xA4,0xA5,0xA6,0xA7,0x91,0x93,0xB0,0xB1,0xB2,0xB3,0xB4,0xB5,0xB6,0xB7];
 const $=id=>document.getElementById(id);
 const hex=a=>Array.from(a,x=>x.toString(16).padStart(2,'0')).join(' ');
 let dev,wch,serial=160,waiter=null;
@@ -84,8 +85,8 @@ $('st').textContent='Conectando…';
 const srv=await dev.gatt.connect(),svc=await srv.getPrimaryService(SVC);
 wch=await svc.getCharacteristic(WR);const nch=await svc.getCharacteristic(NF);
 nch.addEventListener('characteristicvaluechanged',onNote);await nch.startNotifications();
-$('st').textContent='Conectado a '+(dev.name||'control');$('bInfo').disabled=$('bMac').disabled=$('bExp').disabled=false;
-dev.addEventListener('gattserverdisconnected',()=>{$('st').textContent='Sin conexión';$('bInfo').disabled=$('bMac').disabled=$('bExp').disabled=true})
+$('st').textContent='Conectado a '+(dev.name||'control');$('bInfo').disabled=$('bMac').disabled=$('bExp').disabled=$('bExp2').disabled=false;
+dev.addEventListener('gattserverdisconnected',()=>{$('st').textContent='Sin conexión';$('bInfo').disabled=$('bMac').disabled=$('bExp').disabled=$('bExp2').disabled=true})
 }catch(e){$('st').textContent='Sin conexión';log('Error al conectar: '+e.message,1)}}
 async function leerModelo(){try{const r=await ask(0x91,[],null);const p=r.pl;
 if(p.length>=7&&p[0]===p.length-1)log('Fabricante '+hex([p[1],p[2]])+' · modelo '+hex([p[3],p[4]])+' · firmware '+p[5]+'.'+p[6]);
@@ -102,6 +103,14 @@ async function leerMacroViejo(){const slot=+$('slot').value;try{
 const first=await ask(0xB5,[slot],6);if(!first.pl.length){log('El control devolvió la macro vacía');return}
 for(let i=1;i<16;i++){const r=await ask(0xB5,[i],6);if(!r.pl.length)break}
 log('Lectura terminada')}catch(e){log(e.message+' (puede ser normal al terminar de leer)',1)}}
+async function explorar2(){
+try{await leerRegistro(0xB0,[0,6],f=>f[0]+1)}catch(e){}
+const T=[];
+for(const op of [0xA7,0xA6,0xA5,0xA4,0x9A,0x97,0x90])for(const a of [[],[0],[0,0],[1]])T.push([op,a]);
+for(const a of [[0,6],[0,7],[1,0],[1,1],[0,0,0]])T.push([0xB5,a]);
+for(const [op,a] of T){try{await ask(op,a,null,1200)}catch(e){log('  sin respuesta')}}
+log('Exploracion 2 terminada')}
+$('bExp2').onclick=explorar2;
 async function explorar(){const T=[[0xB0,[0,1]],[0xB0,[0,3]],[0xB0,[0,6]],[0xB0,[0,7]],[0xB5,[]],[0xB5,[0]],[0xB5,[0,0]],[0xB5,[1,0]],[0xB1,[0]],[0xB2,[0]],[0xB3,[0]],[0xB4,[0]],[0xB6,[0]],[0xB7,[0]],[0x93,[]]];
 for(const [op,a] of T){try{await ask(op,a,null,1500)}catch(e){log('  sin respuesta')}}
 log('Exploración terminada')}
