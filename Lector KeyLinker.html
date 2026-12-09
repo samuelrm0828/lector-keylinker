@@ -95,9 +95,9 @@ async function leerRegistro(op,a0,expFn){const r0=await ask(op,a0,null,2000);let
 for(let i=1;i<16&&d.length<expFn(d);i++){const r=await ask(op,[i,...a0.slice(1)],null,2500);if(!r.pl.length)break;d=d.concat(r.pl)}return d}
 async function leerMacro(){
 try{log('Limites de macros:');const lim=await leerRegistro(0xB0,[0,6],f=>f[0]+1);log('  completo: '+hex(lim))}catch(e){log('  limites: '+e.message,1)}
-for(let i=0;i<6;i++){try{const d=await leerRegistro(0xB5,[0,i],f=>f[0]===0?1:3+5*f[0]);
+for(const i of [6,7]){try{const d=await leerRegistro(0xB5,[0,i],f=>f[0]===0?1:3+5*f[0]);
 log('Macro '+i+': '+(d[0]||0)+' paso(s), '+d.length+' bytes');if(d.length>1){log('  encabezado: '+hex(d.slice(0,3)));
-for(let k=3;k+5<=d.length;k+=5)log('  paso '+((k-3)/5+1)+': '+hex(d.slice(k,k+5)))}}catch(e){log('Macro '+i+': '+e.message,1)}}
+for(let k=3;k+5<=d.length;k+=5){const s=d.slice(k,k+5);log('  paso '+((k-3)/5+1)+': '+hex(s)+' -> botones '+hex(s.slice(0,3))+', '+((s[3]|(s[4]<<8))*5)+' ms')}}}catch(e){log('Macro '+i+': '+e.message,1)}}
 log('Lectura terminada')}
 async function leerMacroViejo(){const slot=+$('slot').value;try{
 const first=await ask(0xB5,[slot],6);if(!first.pl.length){log('El control devolvió la macro vacía');return}
